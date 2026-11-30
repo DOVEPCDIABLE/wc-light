@@ -4,6 +4,12 @@
 
 Web Copy Lite creates a static snapshot of public content. It does not reproduce a website's backend, accounts, payments, or database. Archive sites you own or have permission to copy and comply with their terms and content licenses.
 
+## Product preview
+
+![Web Copy Lite creating an offline archive with a progress bar, download statistics, and a live list of pages being copied](docs/screenshots/web-copy-lite-progress.png)
+
+Archive creation with live progress and active downloads.
+
 ## Quick start
 
 Requires Python 3.9+; the optional browser UI requires PHP 8.1+ and macOS/Linux with PHP `exec` enabled. The Python CLI also works on Windows.
