@@ -13,6 +13,7 @@ import socket
 import ssl
 import time
 import zlib
+import certifi
 from dataclasses import dataclass
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
@@ -81,7 +82,7 @@ def public_addresses(host, port):
 
 class PinnedHTTPS(http.client.HTTPSConnection):
     def __init__(self, host, port, address, timeout):
-        super().__init__(host, port, timeout=timeout, context=ssl.create_default_context())
+        super().__init__(host, port, timeout=timeout, context=ssl.create_default_context(cafile=certifi.where()))
         # A supplied SSLContext does not automatically advertise HTTP/1.1.
         if ssl.HAS_ALPN:
             self._context.set_alpn_protocols(["http/1.1"])

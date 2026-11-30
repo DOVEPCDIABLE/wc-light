@@ -3,6 +3,7 @@ import json
 import sys
 from pathlib import Path
 from .engine import Archive, Options
+from . import __version__
 
 
 def atomic_status(path, state):
@@ -15,6 +16,11 @@ def atomic_status(path, state):
 def main():
     parser = argparse.ArgumentParser(description="Web Copy Lite — archive authorized public websites")
     parser.add_argument("url", nargs="?")
+    parser.add_argument("--version", action="version", version="Web Copy Lite " + __version__)
+    parser.add_argument("--serve", action="store_true", help="Open the local browser interface; no PHP required")
+    parser.add_argument("--no-browser", action="store_true", help="Print the interface URL without opening a browser")
+    parser.add_argument("--port", type=int, default=0, help="Interface port (default: an available local port)")
+    parser.add_argument("--data-dir", type=Path, help="Desktop archive storage directory")
     parser.add_argument("--output", default="output/archive")
     parser.add_argument("--depth", type=int, default=2)
     parser.add_argument("--workers", type=int, default=4)
@@ -27,6 +33,13 @@ def main():
     args = parser.parse_args()
     status_path = None
     try:
+        if args.serve or (not args.url and not args.job):
+            if args.url or args.job:
+                parser.error("--serve cannot be combined with a URL or --job")
+            if not 0 <= args.port <= 65535:
+                parser.error("port must be between 0 and 65535")
+            from .desktop import serve
+            return serve(args.port, not args.no_browser, args.data_dir)
         if args.job:
             config = json.loads(args.job.read_text(encoding="utf-8"))
             options = Options(**config["options"])

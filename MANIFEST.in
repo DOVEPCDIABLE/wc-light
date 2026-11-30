@@ -1,0 +1,3 @@
+include LICENSE README.md
+include web/index.php
+recursive-include web/assets *.css *.js

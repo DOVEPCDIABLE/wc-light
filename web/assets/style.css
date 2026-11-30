@@ -34,3 +34,6 @@
 .history-heading #elapsed { font-variant-numeric: tabular-nums; white-space: nowrap; }
 #logs { height: 200px; }
 @media (max-width: 850px) and (min-width: 651px) { .history-heading { flex-wrap: wrap; } .history-heading select { max-width: 110px; } }
+
+.desktop-stop { margin-left: 18px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 5px; background: white; color: var(--green); font-size: 10px; cursor: pointer; }
+.topbar:has(.desktop-stop) > a { margin-left: auto; }

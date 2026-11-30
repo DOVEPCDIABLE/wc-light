@@ -9,3 +9,5 @@ The Python transport validates all resolved addresses, connects to a validated I
 Optional browser rendering executes page code. Run it in an isolated environment with restrictive network egress. Rendering is intentionally unavailable through the PHP interface.
 
 Exports contain original third-party scripts and media. Treat archives as untrusted content, use an isolated browser profile, and do not serve downloaded files on a privileged origin or with a PHP interpreter. V1 makes a static archive; it does not sanitize scripts or guarantee offline network isolation.
+
+The standalone desktop interface binds only to 127.0.0.1, rejects unexpected Host and Origin headers, requires a per-process CSRF token for writes, and serves only allowlisted interface files. It is a single-user local application and cannot be switched into remote hosting mode. Native releases are initially unsigned; checksum manifests accompany release downloads.

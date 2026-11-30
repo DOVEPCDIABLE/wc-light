@@ -141,3 +141,14 @@ try {
     activeId = saved.id; $('job-url').textContent = saved.url; $('submit').disabled = true; display({ status: 'queued' }); poll();
   }
 } catch { sessionStorage.removeItem('wcl-job'); }
+
+const quitApp = $('desktop-stop');
+if (quitApp) quitApp.addEventListener('click', async () => {
+  try {
+    const response = await fetch('api.php?action=shutdown', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csrf: document.querySelector('meta[name="csrf-token"]').content }) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Could not stop the app.');
+    quitApp.textContent = 'App stopped'; quitApp.disabled = true; $('submit').disabled = true;
+    document.title = 'Web Copy Lite · Stopped';
+  } catch (error) { showError(error.message); }
+});

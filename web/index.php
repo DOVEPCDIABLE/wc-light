@@ -15,7 +15,7 @@
 <div class="workspace-label">YOUR WORKSPACE</div>
 <a class="nav-item active" href="./"><span>▧</span> Website archive <span class="nav-dot"></span></a>
 <a class="nav-item" href="https://github.com/DOVEPCDIABLE/wc-light" target="_blank" rel="noopener"><span>⌘</span> Source & documentation <span>↗</span></a>
-<div class="sidebar-bottom"><span class="status-dot"></span> Python engine / PHP interface<div class="version">OPEN SOURCE · V1.0</div></div>
+<div class="sidebar-bottom"><span class="status-dot"></span> Python engine / PHP interface<div class="version">OPEN SOURCE · V1.1</div></div>
 </aside>
 <main>
 <header class="topbar"><span>Workspace <span class="slash">/</span> <strong>Website archive</strong></span><a href="https://github.com/DOVEPCDIABLE/wc-light" target="_blank" rel="noopener">View on GitHub ↗</a></header>

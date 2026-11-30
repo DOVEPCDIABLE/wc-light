@@ -7,3 +7,6 @@ dist/
 output/
 .env
 .DS_Store
+.build-venv/
+release/
+*.spec

@@ -1,6 +1,6 @@
 # Web Copy Lite
 
-**Take the web with you.** A Python website archiver with an optional PHP + HTML/CSS/JavaScript interface. Copy an authorized public website into a ZIP of locally linked pages and assets for offline browsing.
+**Take the web with you.** A Python website archiver with an installable desktop browser interface and an optional PHP + HTML/CSS/JavaScript interface. Copy an authorized public website into a ZIP of locally linked pages and assets for offline browsing.
 
 Web Copy Lite creates a static snapshot of public content. It does not reproduce a website's backend, accounts, payments, or database. Archive sites you own or have permission to copy and comply with their terms and content licenses.
 
@@ -10,9 +10,57 @@ Web Copy Lite creates a static snapshot of public content. It does not reproduce
 
 Archive creation with live progress and active downloads.
 
-## Quick start
+## Install on Windows or macOS
 
-Requires Python 3.9+; the optional browser UI requires PHP 8.1+ and macOS/Linux with PHP `exec` enabled. The Python CLI also works on Windows.
+Download installers from [GitHub Releases](https://github.com/DOVEPCDIABLE/wc-light/releases/latest). The desktop interface includes its own Python runtime and local server; **no separate Python or PHP installation is needed**.
+
+| Platform | Download | Install / launch |
+| --- | --- | --- |
+| Windows 10/11, x64 | `web-copy-lite-<version>-windows-x86_64-setup.exe` | Run the per-user installer, then launch from Start. No administrator access required. |
+| Windows portable | `web-copy-lite-<version>-windows-x86_64-portable.zip` | Extract; run `WebCopyLite.exe` for the interface or `webcopy.exe` in a terminal. |
+| macOS 15+, Apple Silicon | `web-copy-lite-<version>-macos-arm64.dmg` | Open the DMG, drag **Web Copy Lite** into Applications, then launch it. |
+| macOS 15+, Intel | `web-copy-lite-<version>-macos-x86_64.dmg` | Same installation steps, using the Intel download. |
+| macOS terminal | `web-copy-lite-<version>-macos-<architecture>.tar.gz` | Extract `webcopy` into a directory on PATH, or use the script below. |
+
+The app opens in your default browser and shows the same live progress and resource view as the PHP interface. Use **Quit app** to stop its local server; closing the tab alone leaves it running. An idle server exits after 30 minutes. Completed archives remain in `~/Library/Application Support/Web Copy Lite/archives` on macOS or `%LOCALAPPDATA%\Web Copy Lite\archives` on Windows. Download the ZIP before quitting; reopening the app starts a new session. Delete retained archive folders when no longer needed.
+
+These initial builds are unsigned and are not Apple-notarized, so the operating system may block or warn about them. Trusted distribution requires a Windows code-signing certificate and Apple Developer ID/notarization credentials. There is no automatic updater. Native installers include the core archiver; optional Playwright capture is available through a Python installation.
+
+### Install through a terminal
+
+macOS, without Python or PHP (installs the CLI in `~/.local/bin` after checking its release checksum):
+
+```sh
+curl -fsSLO --proto '=https' https://raw.githubusercontent.com/DOVEPCDIABLE/wc-light/main/scripts/install.sh
+bash install.sh
+export PATH="$HOME/.local/bin:$PATH"
+webcopy --serve
+```
+
+Windows PowerShell, with Python 3.9+ and Git (isolated installation through pipx):
+
+```powershell
+py -m pip install --user pipx
+py -m pipx ensurepath
+py -m pipx install "git+https://github.com/DOVEPCDIABLE/wc-light.git"
+# Open a new terminal after ensurepath, then:
+webcopy --serve
+```
+
+macOS with Python 3.9+ and Git also supports `python3 -m pip install --user pipx`, followed by `python3 -m pipx ensurepath` and `pipx install "git+https://github.com/DOVEPCDIABLE/wc-light.git"`. No PyPI publication is required. A pure Python wheel is also included in each release.
+
+For a Windows terminal installation without Python, download and run `scripts/install.ps1` from this repository. It verifies SHA-256, installs the portable executables into the user's Programs directory, adds a Start shortcut, and updates the user PATH. If your PowerShell policy blocks scripts, use the `.exe` installer instead. With the `.exe` installer, run `webcopy.exe` by its full installation path or use the PowerShell script to add PATH.
+
+```sh
+webcopy                              # Open the desktop browser interface
+webcopy --serve --no-browser --port 8080
+webcopy https://example.com --output output/example
+webcopy --version
+```
+
+## Run from source
+
+Requires Python 3.9+; the optional PHP-hosted UI requires PHP 8.1+ and macOS/Linux with PHP `exec` enabled. The Python CLI and built-in browser interface also work on Windows.
 
 ```sh
 git clone https://github.com/DOVEPCDIABLE/wc-light.git
@@ -27,7 +75,7 @@ On Windows, use `py -m venv .venv`, `.venv\Scripts\pip install -e .` and `.venv\
 
 Extract `archive.zip`, then open `index.html`. Some browser features need HTTP rather than `file://`; serve a **trusted** extracted archive locally with `python3 -m http.server 8001 --bind 127.0.0.1 --directory output/example/site`. Archived JavaScript is third-party code and can still contact online services. Copying is not a sandbox or an offline execution guarantee.
 
-## Browser interface
+## Optional PHP browser interface
 
 From the repository root, after installing the Python dependencies:
 
@@ -115,3 +163,16 @@ tests/         Deterministic crawler and security tests
 ```
 
 MIT licensed. Contributions welcome: resume support, module-aware rewriting, snapshot comparisons and supervised worker queues are useful next steps.
+
+## Build installers
+
+Build on the target OS; PyInstaller does not cross-compile Windows and macOS binaries. The release workflow builds Windows x64, macOS Apple Silicon and macOS Intel independently, tests the bundled server, then publishes a versioned GitHub Release with checksums. Existing versions are not overwritten; bump `pyproject.toml` and `webcopy/__init__.py` for a new release.
+
+```sh
+python -m pip install '.[build]'
+python -m unittest discover -s tests -v
+python -m build
+python scripts/build_desktop.py
+```
+
+Windows additionally needs Inno Setup 6 (`--skip-installer` builds only the portable ZIP). macOS uses the built-in `hdiutil` for DMG creation. Outputs are in `release/`. Build Python wheels with `python -m build`; the shared browser assets are included automatically. The optional PHP server remains available from a source checkout.
