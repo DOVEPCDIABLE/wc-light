@@ -1,4 +1,6 @@
 import json
+import io
+import ssl
 import socket
 import tempfile
 import unittest
@@ -7,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 from webcopy.engine import Archive, Options, css_transform
-from webcopy.network import FetchError, Response, SafeClient, normalize, public_addresses
+from webcopy.network import FetchError, Response, SafeClient, PinnedHTTPS, normalize, public_addresses
 
 
 class FixtureClient:
@@ -192,6 +194,76 @@ class NetworkTests(unittest.TestCase):
             connection.getresponse.return_value = raw
             with patch('webcopy.network.public_addresses', return_value=['93.184.216.34']), patch('http.client.HTTPConnection', return_value=connection), self.assertRaises(FetchError):
                 SafeClient('test', max_bytes=1024, retries=0).get('http://example.com/')
+
+    def test_tls_eof_uses_revalidated_pinned_fallback(self):
+        client = SafeClient('test', retries=0)
+        fallback = Response('https://example.com/', 200, {'content-type': 'text/html'}, b'ok')
+        connection = MagicMock()
+        connection.request.side_effect = ssl.SSLEOFError(8, 'unexpected EOF')
+        policy = MagicMock()
+        with patch('webcopy.network.public_addresses', return_value=['93.184.216.34']) as dns, patch('webcopy.network.PinnedHTTPS', return_value=connection), patch('webcopy.network.shutil.which', return_value='/usr/bin/curl'), patch.object(client, '_curl_get', return_value=fallback) as curl:
+            self.assertEqual(client.get('https://example.com/', before_request=policy).body, b'ok')
+            self.assertEqual(dns.call_count, 2)
+            self.assertEqual(policy.call_count, 2)
+            curl.assert_called_once_with('/usr/bin/curl', 'https://example.com/', '93.184.216.34')
+
+    def test_certificate_verification_errors_never_use_fallback(self):
+        client = SafeClient('test', retries=0)
+        connection = MagicMock()
+        connection.request.side_effect = ssl.SSLCertVerificationError(1, 'certificate expired')
+        with patch('webcopy.network.public_addresses', return_value=['93.184.216.34']), patch('webcopy.network.PinnedHTTPS', return_value=connection), patch.object(client, '_curl_get') as curl:
+            with self.assertRaisesRegex(FetchError, 'certificate verification failed'):
+                client.get('https://example.com/')
+            curl.assert_not_called()
+        tls = PinnedHTTPS('example.com', 443, '93.184.216.34', 20)
+        self.assertTrue(tls._context.check_hostname)
+        self.assertEqual(tls._context.verify_mode, ssl.CERT_REQUIRED)
+
+    def test_curl_response_and_guard_options(self):
+        client = SafeClient('test', retries=0)
+        commands = []
+        def launch(command, **kwargs):
+            commands.append(command)
+            self.assertNotIn('shell', kwargs)
+            Path(command[command.index('--dump-header')+1]).write_bytes(b'HTTP/2 103\r\nLink: </early.css>\r\n\r\nHTTP/2 200\r\nContent-Type: text/html\r\n\r\n')
+            process = MagicMock()
+            process.stdout = io.BytesIO(b'<html>ok</html>')
+            process.wait.return_value = 0
+            process.poll.return_value = 0
+            return process
+        with patch('webcopy.network.subprocess.Popen', side_effect=launch):
+            response = client._curl_get('/usr/bin/curl', 'https://example.com/page', '93.184.216.34')
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.body, b'<html>ok</html>')
+        self.assertEqual(response.content_type, 'text/html')
+        command = commands[0]
+        self.assertEqual(command[1], '--disable')
+        self.assertEqual(command[command.index('--resolve')+1], 'example.com:443:93.184.216.34')
+        self.assertEqual(command[command.index('--proxy')+1], '')
+        self.assertEqual(command[command.index('--noproxy')+1], '*')
+        self.assertEqual(command[command.index('--proto')+1], '=https')
+        self.assertIn('--globoff', command)
+        for option in ['--insecure', '-k', '--location', '-L', '--compressed']:
+            self.assertNotIn(option, command)
+
+    def test_curl_fallback_limits_body_even_without_content_length(self):
+        client = SafeClient('test', max_bytes=1024, retries=0)
+        process = MagicMock()
+        process.stdout = io.BytesIO(b'x' * 4096)
+        process.poll.return_value = None
+        with patch('webcopy.network.subprocess.Popen', return_value=process), self.assertRaisesRegex(FetchError, 'size limit'):
+            client._curl_get('/usr/bin/curl', 'https://example.com/', '93.184.216.34')
+        process.kill.assert_called_once()
+
+    def test_curl_redirect_cannot_enter_private_network(self):
+        client = SafeClient('test', retries=0)
+        connection = MagicMock()
+        connection.request.side_effect = ssl.SSLEOFError(8, 'unexpected EOF')
+        redirect = Response('https://example.com/', 302, {'location': 'https://127.0.0.1/secret'}, b'')
+        with patch('webcopy.network.public_addresses', side_effect=[['93.184.216.34'], ['93.184.216.34'], FetchError('Non-public network address blocked')]), patch('webcopy.network.PinnedHTTPS', return_value=connection), patch('webcopy.network.shutil.which', return_value='/usr/bin/curl'), patch.object(client, '_curl_get', return_value=redirect) as curl:
+            with self.assertRaisesRegex(FetchError, 'Non-public'):
+                client.get('https://example.com/')
+            self.assertEqual(curl.call_count, 1)
 
     def test_pins_socket_and_rechecks_redirect(self):
         raw = MagicMock()

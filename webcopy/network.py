@@ -4,6 +4,11 @@ No proxy environment variables are used. Every redirect is revalidated.
 """
 import http.client
 import ipaddress
+import io
+import re
+import shutil
+import subprocess
+import tempfile
 import socket
 import ssl
 import time
@@ -77,6 +82,9 @@ def public_addresses(host, port):
 class PinnedHTTPS(http.client.HTTPSConnection):
     def __init__(self, host, port, address, timeout):
         super().__init__(host, port, timeout=timeout, context=ssl.create_default_context())
+        # A supplied SSLContext does not automatically advertise HTTP/1.1.
+        if ssl.HAS_ALPN:
+            self._context.set_alpn_protocols(["http/1.1"])
         self.address = address
 
     def connect(self):
@@ -102,6 +110,20 @@ class Response:
             return self.body.decode(match.group(1) if match else "utf-8", errors="replace")
         except LookupError:
             return self.body.decode("utf-8", errors="replace")
+
+
+def decode_body(body, headers, max_bytes):
+    if len(body) > max_bytes:
+        raise FetchError("Resource exceeds download size limit")
+    encoding = headers.get("content-encoding", "").lower()
+    if encoding in ("gzip", "deflate"):
+        dec = zlib.decompressobj(16 + zlib.MAX_WBITS if encoding == "gzip" else zlib.MAX_WBITS)
+        body = dec.decompress(body, max_bytes + 1)
+        if len(body) > max_bytes or dec.unconsumed_tail or not dec.eof:
+            raise FetchError("Compressed resource exceeds limit or is incomplete")
+    elif encoding not in ("", "identity"):
+        raise FetchError("Unsupported content encoding")
+    return body
 
 
 class SafeClient:
@@ -135,24 +157,37 @@ class SafeClient:
                     raw = conn.getresponse()
                     headers = {k.lower(): v for k, v in raw.getheaders()}
                     body = raw.read(self.max_bytes + 1)
-                    if len(body) > self.max_bytes:
-                        raise FetchError("Resource exceeds download size limit")
-                    encoding = headers.get("content-encoding", "").lower()
-                    if encoding in ("gzip", "deflate"):
-                        dec = zlib.decompressobj(16 + zlib.MAX_WBITS if encoding == "gzip" else zlib.MAX_WBITS)
-                        body = dec.decompress(body, self.max_bytes + 1)
-                        if len(body) > self.max_bytes or dec.unconsumed_tail or not dec.eof:
-                            raise FetchError("Compressed resource exceeds limit or is incomplete")
-                    elif encoding not in ("", "identity"):
-                        raise FetchError("Unsupported content encoding")
+                    body = decode_body(body, headers, self.max_bytes)
                     response = Response(url, raw.status, headers, body)
                     if raw.status in (429, 500, 502, 503, 504) and attempt < self.retries:
                         time.sleep(min(2 ** attempt, 4))
                         continue
                     break
                 except (OSError, http.client.HTTPException) as exc:
+                    # Certificate errors are terminal. Never turn verification off
+                    # or retry over plain HTTP to work around a TLS failure.
+                    if isinstance(exc, ssl.SSLCertVerificationError):
+                        raise FetchError("TLS certificate verification failed: {}".format(exc)) from exc
+                    fallback_error = None
+                    recoverable = isinstance(exc, (ssl.SSLError, socket.timeout,
+                                                    ConnectionError, http.client.RemoteDisconnected))
+                    curl = shutil.which("curl") if p.scheme == "https" and recoverable else None
+                    if curl:
+                        # Recheck DNS and robots/rate policy for this new connection.
+                        checked = public_addresses(p.hostname, port)
+                        if before_request:
+                            before_request(url)
+                        try:
+                            response = self._curl_get(curl, url, checked[attempt % len(checked)])
+                            if response.status in (429, 500, 502, 503, 504) and attempt < self.retries:
+                                time.sleep(min(2 ** attempt, 4))
+                                continue
+                            break
+                        except FetchError as fallback:
+                            fallback_error = str(fallback)
                     if attempt == self.retries:
-                        raise FetchError("Network request failed: {}".format(exc)) from exc
+                        detail = "{}; curl fallback: {}".format(exc, fallback_error) if fallback_error else str(exc)
+                        raise FetchError("Network request failed: {}".format(detail)) from exc
                     time.sleep(min(2 ** attempt, 4))
                 finally:
                     conn.close()
@@ -166,3 +201,60 @@ class SafeClient:
                 raise FetchError("HTTP {}".format(response.status))
             return response
         raise FetchError("Redirect limit exceeded")
+
+    def _curl_get(self, executable, url, address):
+        """One verified, pinned HTTPS hop; redirects return to get() for validation.
+
+        Curl's TLS stack/HTTP2 support helps servers that close Python TLS or
+        HTTP/1.1 connections. No shell, curlrc, proxy, cookie jar or redirect
+        following is allowed. Read at most the configured byte limit into memory.
+        """
+        p = urlsplit(url)
+        port = p.port or 443
+        with tempfile.TemporaryDirectory(prefix="webcopy-http-") as directory:
+            headers_path = directory + "/headers"
+            command = [executable, "--disable", "--silent", "--show-error", "--globoff",
+                       "--proxy", "", "--noproxy", "*", "--proto", "=https",
+                       "--connect-timeout", str(self.timeout), "--max-time", str(self.timeout),
+                       "--max-filesize", str(self.max_bytes), "--user-agent", self.user_agent,
+                       "--header", "Accept-Encoding: identity", "--dump-header", headers_path]
+            # Numeric IPv6 URLs already name the checked address. Domain names
+            # and IPv4 URLs get an explicit DNS override, retaining TLS SNI.
+            if ":" not in p.hostname:
+                pinned = "[{}]".format(address) if ":" in address else address
+                command.extend(["--resolve", "{}:{}:{}".format(p.hostname, port, pinned)])
+            command.extend(["--url", url])
+            with tempfile.TemporaryFile() as errors:
+                try:
+                    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors)
+                except OSError as exc:
+                    raise FetchError("Could not start curl: {}".format(exc)) from exc
+                try:
+                    body = process.stdout.read(self.max_bytes + 1)
+                    if len(body) > self.max_bytes:
+                        raise FetchError("Resource exceeds download size limit")
+                    code = process.wait(timeout=self.timeout + 5)
+                    if code:
+                        errors.seek(0)
+                        detail = errors.read(2000).decode("utf-8", errors="replace").strip()
+                        raise FetchError(detail or "curl exited with code {}".format(code))
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    raise FetchError("curl transport failed: {}".format(exc)) from exc
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                    process.wait()
+                    process.stdout.close()
+            with open(headers_path, "rb") as file:
+                raw = file.read(256 * 1024 + 1)
+            if len(raw) > 256 * 1024:
+                raise FetchError("Response headers exceed size limit")
+            blocks = [block for block in raw.split(b"\r\n\r\n") if block.startswith(b"HTTP/")]
+            if not blocks:
+                raise FetchError("curl returned no HTTP response headers")
+            status_line, _, fields = blocks[-1].partition(b"\r\n")
+            match = re.match(rb"HTTP/[^ ]+ ([0-9]{3})(?: |$)", status_line)
+            if not match:
+                raise FetchError("curl returned invalid HTTP status")
+            headers = {key.lower(): value for key, value in http.client.parse_headers(io.BytesIO(fields + b"\r\n\r\n")).items()}
+            return Response(url, int(match.group(1)), headers, decode_body(body, headers, self.max_bytes))
