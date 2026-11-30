@@ -107,19 +107,56 @@ class Archive:
         self.rate_lock = threading.Lock()
         self.next_request = {}
         self.total_bytes = 0
+        self.in_flight = {}
+        self.processed = 0
+        self.rewritten = 0
+        self.packaged = 0
+        self.package_total = 0
         self.started = time.time()
         self.phase = "running"
         self.limit_reported = False
 
+    @staticmethod
+    def resource_kind(url, content_type="", page=False):
+        kind = content_type or mimetypes.guess_type(urlsplit(url).path)[0] or ""
+        if page or kind in ("text/html", "application/xhtml+xml"):
+            return "Page"
+        if kind == "text/css":
+            return "CSS"
+        if "javascript" in kind:
+            return "Script"
+        if kind.startswith("image/"):
+            return "Image"
+        if kind.startswith("font/") or "font" in kind:
+            return "Font"
+        if kind.startswith(("video/", "audio/")):
+            return "Media"
+        return "Asset"
+
     def state(self):
+        # Discovery is open-ended: this is a stage-weighted estimate, not a
+        # percentage of an unknowable final website size. Only a ready ZIP is 100%.
+        percent = round(90 * self.processed / max(len(self.seen), 1))
+        if self.phase == "rewriting":
+            percent = 90 + round(5 * self.rewritten / max(len(self.resources), 1))
+        elif self.phase == "packaging":
+            percent = min(99, 95 + round(4 * self.packaged / max(self.package_total, 1)))
+        elif self.phase == "complete":
+            percent = 100
+        elif self.phase == "failed":
+            percent = min(percent, 99)
         return {"status": self.phase, "url": self.options.url, "copied": len(self.resources),
                 "failed": sum(e["status"] == "failed" for e in self.events),
                 "skipped": sum(e["status"] == "skipped" for e in self.events),
                 "bytes": self.total_bytes, "queued": len(self.queue),
+                "discovered": len(self.seen), "processed": self.processed,
+                "progress_percent": percent,
+                "active": [{**item, "elapsed": round(time.monotonic() - item["started"], 1)}
+                           for item in self.in_flight.values()],
                 "elapsed": round(time.time() - self.started, 1), "logs": self.events[-80:]}
 
-    def log(self, status, url, message):
-        self.events.append({"status": status, "url": url, "message": message})
+    def log(self, status, url, message, kind="Asset"):
+        self.events.append({"status": status, "url": url, "message": message, "kind": kind})
         self.progress(self.state())
 
     def rate_limit(self, url, delay=None):
@@ -258,17 +295,25 @@ class Archive:
         with ThreadPoolExecutor(max_workers=self.options.workers) as pool:
             while self.queue:
                 batch = [self.queue.popleft() for _ in range(min(len(self.queue), self.options.workers))]
+                for url, depth, page in batch:
+                    self.in_flight[url] = {"url": url, "kind": self.resource_kind(url, page=page),
+                                           "started": time.monotonic()}
+                self.progress(self.state())
                 futures = {pool.submit(self.fetch, item): item for item in batch}
                 for future in as_completed(futures):
                     url, depth, page = futures[future]
+                    active = self.in_flight.pop(url)
+                    self.processed += 1
+                    kind = active["kind"]
                     try:
                         response = future.result()
+                        kind = self.resource_kind(response.url, response.content_type)
                         if len(response.body) + self.total_bytes > self.options.max_total_bytes:
-                            self.log("skipped", url, "Total archive byte limit reached")
+                            self.log("skipped", url, "Total archive byte limit reached", kind)
                             continue
                         self.aliases[url] = response.url
                         if response.url in self.resources:
-                            self.log("skipped", url, "Redirect destination already copied")
+                            self.log("skipped", url, "Redirect destination already copied", kind)
                             continue
                         filename = self.filename(response.url, response)
                         if response.content_type not in ("text/html", "application/xhtml+xml", "text/css", "application/javascript", "text/javascript"):
@@ -282,9 +327,9 @@ class Archive:
                             self.html_transform(response.text(), response.url, None, True, depth)
                         elif response.content_type == "text/css":
                             css_transform(response.text(), lambda value: self.discover_asset(value, response.url, depth))
-                        self.log("copied", url, filename)
+                        self.log("copied", url, filename, kind)
                     except Exception as exc:
-                        self.log("skipped" if "robots.txt" in str(exc) else "failed", url, str(exc))
+                        self.log("skipped" if "robots.txt" in str(exc) else "failed", url, str(exc), kind)
         self.phase = "rewriting"
         self.progress(self.state())
         for url, resource in self.resources.items():
@@ -307,6 +352,8 @@ class Archive:
                 (self.site / resource["path"]).write_text(self.html_transform(response.text(), url, rewrite), encoding="utf-8")
             elif response.content_type == "text/css":
                 (self.site / resource["path"]).write_text(css_transform(response.text(), rewrite), encoding="utf-8")
+            self.rewritten += 1
+            self.progress(self.state())
         root = self.resources.get(self.aliases.get(self.options.url, self.options.url))
         if not root:
             self.phase = "failed"
@@ -317,14 +364,24 @@ class Archive:
         from html import escape
         entry = escape(root["path"], quote=True)
         (self.site / "index.html").write_text('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=' + entry + '"><title>Web Copy Lite archive</title><a href="' + entry + '">Open archived website</a>', encoding="utf-8")
-        self.phase = "complete"
+        self.phase = "packaging"
+        self.progress(self.state())
         self.write_report()
         archive = self.output / "archive.zip"
+        paths = [path for path in sorted(self.site.rglob("*")) if path.is_file() and path.name != "crawl-report.json"]
+        self.package_total = len(paths) + 1
         with zipfile.ZipFile(archive.with_suffix(".tmp"), "w", zipfile.ZIP_DEFLATED) as z:
-            for path in sorted(self.site.rglob("*")):
-                if path.is_file():
-                    z.write(path, path.relative_to(self.site))
+            for path in paths:
+                z.write(path, path.relative_to(self.site))
+                self.packaged += 1
+                self.progress(self.state())
+            # The exported report describes the successful snapshot; observers
+            # stay in packaging until the closed ZIP is moved into place.
+            self.write_report(complete=True)
+            z.write(self.site / "crawl-report.json", "crawl-report.json")
         archive.with_suffix(".tmp").replace(archive)
+        self.packaged = self.package_total
+        self.phase = "complete"
         self.progress(self.state())
         return archive
 
@@ -332,7 +389,10 @@ class Archive:
         self.enqueue(value, base, depth)
         return value
 
-    def write_report(self):
-        report = {"options": asdict(self.options), "summary": self.state(), "logs": self.events,
+    def write_report(self, complete=False):
+        summary = self.state()
+        if complete:
+            summary.update(status="complete", progress_percent=100)
+        report = {"options": asdict(self.options), "summary": summary, "logs": self.events,
                   "resources": {url: r["path"] for url, r in self.resources.items()}}
         (self.site / "crawl-report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")

@@ -67,6 +67,61 @@ class ArchiveTests(unittest.TestCase):
                 self.assertIn('crawl-report.json', z.namelist())
                 self.assertFalse(any(name.startswith('/') or '..' in name for name in z.namelist()))
 
+    def test_live_progress_tracks_work_and_only_finishes_after_zip_exists(self):
+        root = 'https://example.com/'
+        fixtures = {
+            root: (root, 'text/html', '<img src="a.png"><script src="app.js"></script><img src="missing.png">'),
+            root + 'a.png': (root + 'a.png', 'image/png', b'image'),
+            root + 'app.js': (root + 'app.js', 'text/javascript', 'console.log(1)'),
+        }
+        snapshots = []
+        with tempfile.TemporaryDirectory() as folder:
+            def observe(state):
+                snapshots.append(state)
+                self.assertLessEqual(state['processed'], state['discovered'])
+                if state['status'] == 'running':
+                    self.assertEqual(state['processed'] + state['queued'] + len(state['active']), state['discovered'])
+                if state['progress_percent'] == 100:
+                    self.assertEqual(state['status'], 'complete')
+                    with zipfile.ZipFile(Path(folder) / 'archive.zip') as exported:
+                        self.assertIsNone(exported.testzip())
+            archive = Archive(Options(root), folder, progress=observe, client=FixtureClient(fixtures))
+            archive.rate_limit = lambda *args: None
+            archive.run()
+            root_active = next(state for state in snapshots if state['active'])
+            self.assertEqual(root_active['active'][0]['url'], root)
+            self.assertEqual(root_active['active'][0]['kind'], 'Page')
+            asset_batch = next(state for state in snapshots if len(state['active']) == 3)
+            self.assertEqual({item['kind'] for item in asset_batch['active']}, {'Image', 'Script'})
+            self.assertTrue(any(state['status'] == 'rewriting' for state in snapshots))
+            self.assertTrue(any(state['status'] == 'packaging' for state in snapshots))
+            final = snapshots[-1]
+            self.assertEqual(final['processed'], 4)
+            self.assertEqual(final['failed'], 1)
+            self.assertEqual(final['progress_percent'], 100)
+            self.assertEqual(final['active'], [])
+            self.assertEqual(final['queued'], 0)
+            self.assertEqual({event['kind'] for event in final['logs']}, {'Page', 'Image', 'Script'})
+            with zipfile.ZipFile(Path(folder) / 'archive.zip') as exported:
+                report = json.loads(exported.read('crawl-report.json'))
+                self.assertEqual(report['summary']['status'], 'complete')
+
+    def test_failed_start_and_zip_failure_never_report_success(self):
+        root = 'https://example.com/'
+        for fixtures, fail_zip in [({}, False), ({root: (root, 'text/html', '<html>ok</html>')}, True)]:
+            snapshots = []
+            with tempfile.TemporaryDirectory() as folder:
+                archive = Archive(Options(root), folder, progress=snapshots.append, client=FixtureClient(fixtures))
+                archive.rate_limit = lambda *args: None
+                if fail_zip:
+                    with patch('webcopy.engine.zipfile.ZipFile', side_effect=OSError('disk full')), self.assertRaises(OSError):
+                        archive.run()
+                else:
+                    with self.assertRaises(FetchError):
+                        archive.run()
+                self.assertFalse(any(state['status'] == 'complete' or state['progress_percent'] == 100 for state in snapshots))
+                self.assertEqual(snapshots[-1]['active'], [])
+
     def test_binary_asset_content_deduplication(self):
         root = 'https://example.com/'
         fixtures = {

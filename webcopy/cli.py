@@ -43,7 +43,9 @@ def main():
             if status_path:
                 atomic_status(status_path, state)
             else:
-                print("\r{}: {} copied · {} failed · {} queued".format(state["status"], state["copied"], state["failed"], state["queued"]), end="", flush=True)
+                print("\r{} {}%: {} copied · {} failed · {} queued · {} active".format(
+                    state["status"], state["progress_percent"], state["copied"], state["failed"],
+                    state["queued"], len(state["active"])), end="", flush=True)
         archive = Archive(options, output, progress=progress)
         result = archive.run()
         if not status_path:
@@ -52,7 +54,7 @@ def main():
     except Exception as exc:
         if status_path:
             state = archive.state() if "archive" in locals() else {"copied": 0, "failed": 0, "logs": []}
-            state.update(status="failed", error=str(exc))
+            state.update(status="failed", active=[], error=str(exc))
             atomic_status(status_path, state)
         print("\nError: {}".format(exc), file=sys.stderr)
         return 1

@@ -9,8 +9,9 @@ try {
         $state = json_decode((string)@file_get_contents($directory . '/status.json'), true);
         if (!$state) throw new RuntimeException('Status unavailable');
         // Detect a worker that died before it could report failure.
-        if (in_array($state['status'], ['queued', 'running', 'rewriting'], true) && time() - filemtime($directory . '/status.json') > 180) {
+        if (in_array($state['status'], ['queued', 'running', 'rewriting', 'packaging'], true) && time() - filemtime($directory . '/status.json') > 180) {
             $state['status'] = 'failed';
+            $state['active'] = [];
             $state['error'] = 'Worker stopped responding. Check worker.log and Python configuration.';
         }
         json_response($state);
@@ -38,7 +39,7 @@ try {
     $active = 0;
     foreach (glob($root . '/*/status.json') ?: [] as $file) {
         $state = json_decode((string)file_get_contents($file), true);
-        if ($state && in_array($state['status'], ['queued', 'running', 'rewriting'], true) && time() - filemtime($file) < 180) {
+        if ($state && in_array($state['status'], ['queued', 'running', 'rewriting', 'packaging'], true) && time() - filemtime($file) < 180) {
             $active++;
             if (in_array(basename(dirname($file)), $_SESSION['jobs'], true)) json_response(['error' => 'Your archive is already running.'], 409);
         }
@@ -52,8 +53,8 @@ try {
     $options = ['url' => $url, 'depth' => $depth, 'workers' => 4, 'delay' => $delay,
                 'max_resources' => $limit, 'user_agent' => $agent, 'respect_robots' => true, 'render' => false];
     file_put_contents($directory . '/job.json', json_encode(['options' => $options], JSON_THROW_ON_ERROR));
-    file_put_contents($directory . '/status.json', json_encode(['status' => 'queued', 'copied' => 0, 'failed' => 0, 'skipped' => 0, 'bytes' => 0, 'queued' => 1, 'logs' => []]));
-    $command = 'cd ' . escapeshellarg(dirname(__DIR__)) . ' && ' . escapeshellarg($python) . ' -m webcopy --job ' . escapeshellarg($directory . '/job.json') . ' > ' . escapeshellarg($directory . '/worker.log') . ' 2>&1 & echo $!';
+    file_put_contents($directory . '/status.json', json_encode(['status' => 'queued', 'copied' => 0, 'failed' => 0, 'skipped' => 0, 'bytes' => 0, 'queued' => 1, 'discovered' => 0, 'processed' => 0, 'progress_percent' => 0, 'active' => [], 'logs' => []]));
+    $command = 'cd ' . escapeshellarg(dirname(__DIR__)) . ' && { nohup ' . escapeshellarg($python) . ' -m webcopy --job ' . escapeshellarg($directory . '/job.json') . ' > ' . escapeshellarg($directory . '/worker.log') . ' 2>&1 < /dev/null & echo $!; }';
     exec($command, $result, $code);
     if ($code !== 0 || empty($result)) throw new RuntimeException('Could not launch Python worker');
     $_SESSION['jobs'][] = $id;

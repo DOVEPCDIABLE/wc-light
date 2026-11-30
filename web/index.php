@@ -6,7 +6,7 @@
 <meta name="csrf-token" content="<?= htmlspecialchars($_SESSION['csrf'], ENT_QUOTES, 'UTF-8') ?>">
 <meta name="description" content="Archive public websites for offline browsing with Web Copy Lite.">
 <title>Web Copy Lite · Take the web with you</title>
-<link rel="stylesheet" href="assets/style.css"><script src="assets/app.js" defer></script>
+<link rel="stylesheet" href="assets/style.css?v=2"><script src="assets/app.js?v=2" defer></script>
 </head>
 <body>
 <div class="app-shell">
@@ -36,7 +36,20 @@
 </form></section>
 <section class="panel progress-panel"><div class="panel-heading"><div><span class="step">02</span><h2>Your archive</h2></div><span class="state-tag" id="state-tag">STANDBY</span></div>
 <div id="idle" class="idle"><div class="idle-icon">▤<span>↓</span></div><h3>A little piece of the web.<br>All yours to keep.</h3><p>Your archive will appear here.<br>Add a URL and we’ll take care of the rest.</p><div class="idle-path"><span>Website</span><i>→</i><span>Local files</span><i>→</i><span>.zip</span></div></div>
-<div id="job" hidden><div class="job-title" id="job-title">Preparing your archive…</div><p class="job-url" id="job-url"></p><div class="activity-track"><span id="activity"></span></div><div class="stats"><div><strong id="copied">0</strong><span>Copied</span></div><div><strong id="failed">0</strong><span>Failed</span></div><div><strong id="size">0 KB</strong><span>Downloaded</span></div></div><div class="log-heading">ACTIVITY LOG <span id="elapsed">0s</span></div><div class="logs" id="logs" aria-label="Resource activity"></div><p id="result-note" class="field-note" aria-live="polite"></p><a id="download" class="primary download" hidden>Download ZIP <span>↓</span></a></div>
+<div id="job" hidden>
+  <div class="job-title" id="job-title" aria-live="polite">Preparing your archive…</div>
+  <p class="job-url" id="job-url"></p>
+  <div class="progress-heading"><span id="progress-label">Estimated progress</span><strong id="progress-percent">0%</strong></div>
+  <progress id="activity" class="copy-progress" max="100" value="0" aria-label="Archive progress">0%</progress>
+  <p class="progress-detail" id="progress-detail">Waiting to start…</p>
+  <ol class="copy-stages" aria-label="Archive stages"><li id="stage-copy">1. Copy files</li><li id="stage-rewrite">2. Rewrite links</li><li id="stage-zip">3. Build ZIP</li></ol>
+  <div class="stats"><div><strong id="copied">0</strong><span>Copied</span></div><div><strong id="failed">0</strong><span>Failed</span></div><div><strong id="size">0 KB</strong><span>Downloaded</span></div></div>
+  <section class="current-copy" aria-labelledby="current-heading"><div class="log-heading"><span id="current-heading">COPYING NOW</span><span id="active-count">0 active</span></div><div id="active-resources" class="active-resources"></div></section>
+  <div class="log-heading history-heading"><label for="log-filter">RECENT ACTIVITY</label><select id="log-filter" aria-label="Filter recent activity"><option value="all">All resources</option><option value="copied">Copied</option><option value="skipped">Skipped</option><option value="failed">Failed</option></select><span id="elapsed">0s</span></div>
+  <div class="logs" id="logs" aria-label="Resource activity"></div>
+  <p id="result-note" class="field-note" aria-live="polite"></p>
+  <a id="download" class="primary download" hidden>Download ZIP <span>↓</span></a>
+</div>
 </section></div>
 <div class="principles"><div><span class="feature-icon">⌁</span><div><h3>Built for offline</h3><p>Relative links keep copied pages connected.</p></div></div><div><span class="feature-icon">◇</span><div><h3>Respectful by default</h3><p>Rate limits and robots.txt guide every crawl.</p></div></div><div><span class="feature-icon">&lt;/&gt;</span><div><h3>Yours to explore</h3><p>An independent engine. An open source toolkit.</p></div></div></div>
 <footer><span>WEB COPY LITE <span class="footer-divider">/</span> A small tool for a portable web.</span><span>Made for authorized archiving ↗</span></footer>

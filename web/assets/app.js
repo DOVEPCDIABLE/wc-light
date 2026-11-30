@@ -2,10 +2,47 @@
 const $ = (id) => document.getElementById(id);
 let polling = false;
 let activeId = null;
-const labels = { queued: 'Preparing your archive…', running: 'Collecting pages & assets…', rewriting: 'Connecting your local files…', complete: 'Your archive is ready.', failed: 'Archive could not be completed.' };
+let latestState = null;
+const labels = { queued: 'Preparing your archive…', running: 'Collecting pages & assets…', rewriting: 'Connecting your local files…', packaging: 'Building your ZIP archive…', complete: 'Your archive is ready.', failed: 'Archive could not be completed.' };
 const bytes = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`;
 function showError(message) { $('error').textContent = message; $('error').hidden = false; }
+function resourceRow(event, active = false) {
+  const row = document.createElement('div');
+  const status = active ? 'fetching' : event.status;
+  row.className = `log-row ${['copied', 'skipped', 'failed', 'fetching'].includes(status) ? status : ''}`;
+  const badge = document.createElement('span');
+  badge.className = 'resource-badge';
+  badge.textContent = active ? '↓' : event.status === 'copied' ? '✓' : event.status === 'failed' ? '×' : '−';
+  const detail = document.createElement('div');
+  const meta = document.createElement('div'); meta.className = 'resource-meta';
+  const kind = document.createElement('span'); kind.textContent = event.kind || 'Asset';
+  const outcome = document.createElement('span'); outcome.textContent = active ? 'Fetching' : event.status;
+  meta.append(kind, outcome);
+  const url = document.createElement('div'); url.className = 'log-url'; url.textContent = event.url; url.title = event.url;
+  detail.append(meta, url);
+  if (!active) {
+    const note = document.createElement('small'); note.textContent = event.message;
+    detail.append(note);
+  }
+  row.append(badge, detail);
+  return row;
+}
+function renderLogs() {
+  const filter = $('log-filter').value;
+  const events = (latestState?.logs || []).filter((event) => filter === 'all' || event.status === filter).slice(-80).reverse();
+  if (events.length) {
+    $('logs').replaceChildren(...events.map((event) => resourceRow(event)));
+  } else {
+    const empty = document.createElement('p'); empty.className = 'activity-empty';
+    empty.textContent = filter === 'all' ? 'Completed resources will appear here as they finish.' : `No ${filter} resources in recent activity.`;
+    $('logs').replaceChildren(empty);
+  }
+}
 function display(state) {
+  latestState = state;
+  const done = ['complete', 'failed'].includes(state.status);
+  const active = done ? [] : (state.active || []);
+  const percent = state.status === 'complete' ? 100 : Math.max(0, Math.min(99, Number(state.progress_percent) || 0));
   $('idle').hidden = true;
   $('job').hidden = false;
   $('state-tag').textContent = state.status.toUpperCase();
@@ -14,19 +51,38 @@ function display(state) {
   $('failed').textContent = state.failed || 0;
   $('size').textContent = bytes(state.bytes || 0);
   $('elapsed').textContent = `${Math.round(state.elapsed || 0)}s`;
-  const rows = (state.logs || []).slice(-40).reverse().map((event) => {
-    const row = document.createElement('div');
-    row.className = `log-row ${['copied', 'skipped', 'failed'].includes(event.status) ? event.status : ''}`;
-    const badge = document.createElement('span'); badge.textContent = event.status === 'copied' ? '✓' : event.status === 'failed' ? '×' : '−';
-    const detail = document.createElement('div');
-    const url = document.createElement('div'); url.className = 'log-url'; url.textContent = event.url; url.title = event.url;
-    const note = document.createElement('small'); note.textContent = event.message;
-    detail.append(url, note); row.append(badge, detail); return row;
+  $('progress-label').textContent = state.status === 'complete' ? 'Archive complete' : state.status === 'failed' ? 'Archive stopped' : 'Estimated progress';
+  $('progress-percent').textContent = `${percent}%`;
+  $('activity').value = percent;
+  $('activity').textContent = `${percent}%`;
+  $('activity').classList.toggle('failed', state.status === 'failed');
+  $('activity').setAttribute('aria-valuetext', `${percent}%${done ? '' : ' estimated'} — ${labels[state.status] || state.status}`);
+  $('progress-detail').textContent = state.status === 'queued' ? 'Waiting for the crawler to start…'
+    : state.status === 'running' ? `${state.processed || 0} of ${state.discovered || 0} discovered resources handled · ${state.queued || 0} queued. Estimate changes as new links are found.`
+    : state.status === 'rewriting' ? 'Files collected. Updating links for offline browsing…'
+    : state.status === 'packaging' ? 'Links updated. Compressing files into your ZIP…'
+    : state.status === 'complete' ? `${state.processed || state.copied || 0} resources handled. Your ZIP is ready to download.`
+    : 'Copying stopped. Check the activity log for details.';
+  const stageIndex = { queued: 0, running: 0, rewriting: 1, packaging: 2, complete: 3, failed: -1 }[state.status];
+  ['stage-copy', 'stage-rewrite', 'stage-zip'].forEach((id, index) => {
+    $(id).classList.toggle('current', index === stageIndex);
+    $(id).classList.toggle('finished', index < stageIndex);
+    if (index === stageIndex) $(id).setAttribute('aria-current', 'step');
+    else $(id).removeAttribute('aria-current');
   });
-  $('logs').replaceChildren(...rows);
-  const done = ['complete', 'failed'].includes(state.status);
-  $('activity').parentElement.classList.toggle('done', state.status === 'complete');
-  $('activity').parentElement.classList.toggle('failed', state.status === 'failed');
+  $('active-count').textContent = `${active.length} active`;
+  if (active.length) {
+    $('active-resources').replaceChildren(...active.map((item) => resourceRow(item, true)));
+  } else {
+    const empty = document.createElement('p'); empty.className = 'activity-empty';
+    empty.textContent = state.status === 'rewriting' ? 'Rewriting local page and asset links…'
+      : state.status === 'packaging' ? 'Building your downloadable ZIP…'
+      : state.status === 'complete' ? 'All downloads have finished.'
+      : state.status === 'failed' ? 'No downloads are running.' : 'Checking the website and preparing downloads…';
+    $('active-resources').replaceChildren(empty);
+  }
+  renderLogs();
+  $('download').hidden = state.status !== 'complete';
   if (done) {
     $('submit').disabled = false;
     sessionStorage.removeItem('wcl-job');
@@ -35,22 +91,35 @@ function display(state) {
       : state.error || 'The starting page was not available. Check the activity log.';
     if (state.status === 'complete') {
       $('download').href = `download.php?id=${encodeURIComponent(activeId)}`;
-      $('download').hidden = false;
     }
   }
   return done;
 }
+$('log-filter').addEventListener('change', renderLogs);
 async function poll() {
   if (polling || !activeId) return;
   polling = true;
+  const polledId = activeId;
   try {
-    const response = await fetch(`api.php?action=status&id=${encodeURIComponent(activeId)}`, { cache: 'no-store' });
+    const response = await fetch(`api.php?action=status&id=${encodeURIComponent(polledId)}`, { cache: 'no-store' });
     const state = await response.json();
-    if (!response.ok) throw new Error(state.error || 'Could not retrieve archive status.');
-    if (!display(state)) setTimeout(poll, 1200);
+    if (!response.ok) {
+      const message = state.error || 'Could not retrieve archive status.';
+      if ([400, 403, 404].includes(response.status)) {
+        if (polledId === activeId) {
+          display({ ...(latestState || {}), status: 'failed', error: `${message} Reload the page to start a new archive.` });
+        }
+        return;
+      }
+      throw new Error(message);
+    }
+    if (polledId !== activeId) return;
+    $('error').hidden = true;
+    if (!display(state)) setTimeout(poll, 750);
   } catch (error) {
-    showError(`${error.message} Reload this page to reconnect to your archive.`);
-    $('submit').disabled = false;
+    if (polledId !== activeId) return;
+    showError(`${error.message} Reconnecting to your archive…`);
+    setTimeout(poll, 3000);
   } finally { polling = false; }
 }
 $('archive-form').addEventListener('submit', async (event) => {

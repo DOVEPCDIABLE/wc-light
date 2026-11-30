@@ -29,7 +29,7 @@ From the repository root, after installing the Python dependencies:
 php -S 127.0.0.1:8080 -t web
 ```
 
-Open **http://127.0.0.1:8080**. Enter a public URL, choose depth and resource limits, confirm authorization, and start an archive. The interface reports copied/failed resources and provides a ZIP download. Reloading the same browser tab reconnects to an active job.
+Open **http://127.0.0.1:8080**. Enter a public URL, choose depth and resource limits, confirm authorization, and start an archive. The interface shows an estimated progress bar, the URLs and types of files currently being fetched, queued and completed counts, and a filterable activity log. It tracks copying, link rewriting, and ZIP creation separately; 100% appears only once the ZIP is ready to download. The estimate can change as the crawler discovers more links. Reloading the same browser tab reconnects to an active job.
 
 ### XAMPP
 
