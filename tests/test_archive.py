@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 from webcopy.engine import Archive, Options, css_transform
-from webcopy.network import FetchError, Response, SafeClient, PinnedHTTPS, normalize, public_addresses
+from webcopy.network import FetchError, Response, SafeClient, PinnedHTTPS, HTTPStatusError, normalize, public_addresses
 
 
 class FixtureClient:
@@ -194,6 +194,43 @@ class NetworkTests(unittest.TestCase):
             connection.getresponse.return_value = raw
             with patch('webcopy.network.public_addresses', return_value=['93.184.216.34']), patch('http.client.HTTPConnection', return_value=connection), self.assertRaises(FetchError):
                 SafeClient('test', max_bytes=1024, retries=0).get('http://example.com/')
+
+    def test_challenges_are_not_copied_or_retried_even_with_success_status(self):
+        for status in (200, 403, 503):
+            raw = MagicMock()
+            raw.status = status
+            raw.getheaders.return_value = [('cf-mitigated', 'challenge')]
+            raw.read.return_value = b'<html>Verify you are human</html>'
+            connection = MagicMock()
+            connection.getresponse.return_value = raw
+            with patch('webcopy.network.public_addresses', return_value=['93.184.216.34']), patch('http.client.HTTPConnection', return_value=connection), patch('webcopy.network.time.sleep') as sleep:
+                with self.assertRaisesRegex(HTTPStatusError, 'Cloudflare browser verification required'):
+                    SafeClient('test').get('http://example.com/')
+                self.assertEqual(connection.request.call_count, 1)
+                sleep.assert_not_called()
+
+    def test_curl_challenges_are_reported_without_retrying_transport(self):
+        client = SafeClient('test')
+        connection = MagicMock()
+        connection.request.side_effect = ssl.SSLEOFError(8, 'unexpected EOF')
+        challenge = Response('https://example.com/', 403, {'cf-mitigated': 'challenge'}, b'challenge')
+        with patch('webcopy.network.public_addresses', return_value=['93.184.216.34']), patch('webcopy.network.PinnedHTTPS', return_value=connection), patch('webcopy.network.shutil.which', return_value='/usr/bin/curl'), patch.object(client, '_curl_get', return_value=challenge) as curl:
+            with self.assertRaisesRegex(HTTPStatusError, 'Cloudflare browser verification required'):
+                client.get('https://example.com/')
+            self.assertEqual(curl.call_count, 1)
+
+    def test_error_messages_and_missing_robots_compatibility(self):
+        self.assertIn('Access denied by the website', str(HTTPStatusError(403, {})))
+        self.assertIn('Login required', str(HTTPStatusError(401, {})))
+        self.assertEqual(str(HTTPStatusError(404, {})), 'HTTP 404')
+        self.assertEqual(str(HTTPStatusError(410, {})), 'HTTP 410')
+        with tempfile.TemporaryDirectory() as folder:
+            client = FixtureClient({})
+            with patch.object(client, 'get', side_effect=HTTPStatusError(403, {'cf-mitigated': 'challenge'})):
+                archive = Archive(Options('https://example.com/', respect_robots=False), folder, client=client)
+                with self.assertRaisesRegex(FetchError, 'Starting page could not be copied: HTTP 403: Cloudflare'):
+                    archive.run()
+            self.assertFalse((Path(folder) / 'archive.zip').exists())
 
     def test_tls_eof_uses_revalidated_pinned_fallback(self):
         client = SafeClient('test', retries=0)

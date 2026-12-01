@@ -140,6 +140,12 @@ If a server closes the Python TLS connection or times out, Web Copy Lite can ret
 
 Rendered capture waits for DOM readiness and then 1.5 seconds for updates. Service workers are disabled; browser HTTP requests are fulfilled through the same public-only transport instead of giving Chromium unrestricted URL fetching. WebSockets and common alternate transports are disabled. Rendering executes untrusted page code: use an isolated process/container and outbound firewall for untrusted sites. This mode is deliberately CLI-only. See [Playwright's network guidance](https://playwright.dev/python/docs/network) for service-worker routing behavior.
 
+### HTTP 403 and browser verification
+
+A 403 is an access refusal from the destination website. Web Copy Lite identifies Cloudflare challenge responses using the [`cf-mitigated: challenge` header](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/) and reports browser verification separately from TLS failures. Challenge pages are rejected even if returned with HTTP 200, and are never exported as the requested website.
+
+For an authorized archive, ask the site owner to permit the crawler from your archiving machine's public IP or provide a static export. The application does not automatically pass browser challenges or copy login-only pages. Retrying or disabling certificate checks will not resolve a site access restriction.
+
 ## Fidelity and limitations
 
 Most static sites work well. Visual fidelity depends on what a site exposes publicly. Dynamic sites may need rendering and can still depend on APIs or state that cannot be exported. JavaScript is saved as-is: dynamically constructed URLs, module dependency graphs, runtime API calls, shadow DOM, user interactions, lazy content revealed by scrolling, and service-worker caches are not fully mirrored. Authentication, cookie sessions and POST requests are not supported. Mixed `data:` srcsets remain inline. Failed or excluded references retain online fallbacks; check the report for gaps. Offline archives are not guaranteed to make zero network requests.

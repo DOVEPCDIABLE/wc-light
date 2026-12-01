@@ -359,7 +359,10 @@ class Archive:
             self.phase = "failed"
             self.write_report()
             self.progress(self.state())
-            raise FetchError("Starting page could not be copied; see crawl report")
+            failure = next((event for event in self.events if event["url"] == self.options.url
+                            and event["status"] in ("failed", "skipped")), None)
+            reason = failure["message"] if failure else "see crawl report"
+            raise FetchError("Starting page could not be copied: " + reason)
         # A small local entrypoint keeps all page paths in one stable namespace.
         from html import escape
         entry = escape(root["path"], quote=True)

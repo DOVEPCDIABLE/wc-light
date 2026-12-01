@@ -32,6 +32,26 @@ class FetchError(ValueError):
     pass
 
 
+class HTTPStatusError(FetchError):
+    def __init__(self, status, headers):
+        self.status = status
+        self.challenge = headers.get("cf-mitigated", "").lower() == "challenge"
+        message = "HTTP {}".format(status)
+        if self.challenge:
+            message += ": Cloudflare browser verification required. This site is blocking automated copying. Ask the site owner to permit the crawler or provide a static export."
+        elif status == 403:
+            message += ": Access denied by the website. Ask the site owner to permit archiving; this page may require permission or a login."
+        elif status == 401:
+            message += ": Login required. This version does not copy authenticated pages."
+        super().__init__(message)
+
+
+def reject_challenge(response):
+    # A challenge is not the requested resource, even if it has a 2xx status.
+    if response.headers.get("cf-mitigated", "").lower() == "challenge":
+        raise HTTPStatusError(response.status, response.headers)
+
+
 def normalize(url, base=None):
     url = urljoin(base, url.strip()) if base else url.strip()
     if any(ord(c) < 32 or ord(c) == 127 for c in url) or "\\" in url:
@@ -160,6 +180,7 @@ class SafeClient:
                     body = raw.read(self.max_bytes + 1)
                     body = decode_body(body, headers, self.max_bytes)
                     response = Response(url, raw.status, headers, body)
+                    reject_challenge(response)
                     if raw.status in (429, 500, 502, 503, 504) and attempt < self.retries:
                         time.sleep(min(2 ** attempt, 4))
                         continue
@@ -180,10 +201,13 @@ class SafeClient:
                             before_request(url)
                         try:
                             response = self._curl_get(curl, url, checked[attempt % len(checked)])
+                            reject_challenge(response)
                             if response.status in (429, 500, 502, 503, 504) and attempt < self.retries:
                                 time.sleep(min(2 ** attempt, 4))
                                 continue
                             break
+                        except HTTPStatusError:
+                            raise
                         except FetchError as fallback:
                             fallback_error = str(fallback)
                     if attempt == self.retries:
@@ -199,7 +223,7 @@ class SafeClient:
                 url = normalize(location, url)
                 continue
             if not 200 <= response.status < 300:
-                raise FetchError("HTTP {}".format(response.status))
+                raise HTTPStatusError(response.status, response.headers)
             return response
         raise FetchError("Redirect limit exceeded")
 
