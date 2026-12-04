@@ -47,3 +47,9 @@
 .copy-progress.blocked::-moz-progress-bar { background: #b19250; }
 .state-tag.blocked { background: #fff4dc; color: #85682e; }
 @media (max-width: 850px) and (min-width: 651px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; } }
+
+.robots-option { margin: 8px 0 6px; }
+.robots-option input { margin-bottom: 0; }
+#robots-help { margin: 0 0 4px 22px; }
+.robots-override { color: #8a682e; }
+.job-robots-mode { display: inline-block; margin: 0 0 12px; padding: 6px 8px; font-size: 10px; color: #795b29; background: #fff9eb; border: 1px solid #e8d4b1; border-radius: 4px; line-height: 1.5; }

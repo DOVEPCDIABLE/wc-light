@@ -168,6 +168,25 @@ class ArchiveTests(unittest.TestCase):
             self.assertNotIn('disallows crawling', state['error'])
             self.assertEqual(archive.client.calls, [])
 
+    def test_explicit_override_skips_robots_fetch_but_keeps_rate_limiting(self):
+        root = 'https://example.com/'
+        class Client(FixtureClient):
+            def get(self, url, before_request=None):
+                if url.endswith('/robots.txt'):
+                    raise AssertionError('Override must not request robots.txt')
+                return super().get(url, before_request)
+        client = Client({root: (root, 'text/html', '<html>authorized snapshot</html>')})
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Archive(Options(root, respect_robots=False), folder, client=client)
+            archive.rate_limit = MagicMock()
+            archive.run()
+            archive.rate_limit.assert_called_once_with(root)
+            self.assertEqual(client.calls, [root])
+            self.assertFalse(archive.state()['respect_robots'])
+            self.assertEqual(archive.state()['status'], 'complete')
+            report = json.loads((Path(folder) / 'site/crawl-report.json').read_text())
+            self.assertFalse(report['options']['respect_robots'])
+
     def test_missing_robots_still_allows_archive(self):
         root = 'https://example.com/'
         class MissingClient(FixtureClient):

@@ -6,7 +6,7 @@
 <meta name="csrf-token" content="<?= htmlspecialchars($_SESSION['csrf'], ENT_QUOTES, 'UTF-8') ?>">
 <meta name="description" content="Archive public websites for offline browsing with Web Copy Lite.">
 <title>Web Copy Lite · Take the web with you</title>
-<link rel="stylesheet" href="assets/style.css?v=3"><script src="assets/app.js?v=3" defer></script>
+<link rel="stylesheet" href="assets/style.css?v=4"><script src="assets/app.js?v=4" defer></script>
 </head>
 <body>
 <div class="app-shell">
@@ -27,18 +27,19 @@
 <form id="archive-form">
 <label for="url">Website URL</label><div class="url-input"><span>↗</span><input id="url" name="url" type="url" placeholder="https://example.com" required maxlength="2048" autocomplete="url"></div><p class="field-note">Start with any public page. We’ll follow links on the same hostname.</p>
 <div class="settings-row"><div><label for="depth">Crawl depth</label><select id="depth"><option value="0">0 — This page only</option><option value="1">1 — Linked pages</option><option value="2" selected>2 — Two levels deep</option><option value="3">3 — Three levels deep</option><option value="4">4 — Four levels deep</option><option value="5">5 — Five levels deep</option></select></div><div><label for="max-resources">Resource limit</label><select id="max-resources"><option value="100">100 resources</option><option value="300" selected>300 resources</option><option value="500">500 resources</option><option value="1000">1,000 resources</option></select></div></div>
-<details><summary>Advanced settings <span>＋</span></summary><div class="advanced"><label for="delay">Request interval (seconds)</label><input id="delay" type="number" value="0.5" min="0.1" max="5" step="0.1"><label for="user-agent">User-Agent</label><input id="user-agent" value="WebCopyLite/1.0 (authorized offline archiver)" maxlength="200"></div></details>
+<details><summary>Advanced settings <span>＋</span></summary><div class="advanced"><label for="delay">Request interval (seconds)</label><input id="delay" type="number" value="0.5" min="0.1" max="5" step="0.1"><label for="user-agent">User-Agent</label><input id="user-agent" value="WebCopyLite/1.0 (authorized offline archiver)" maxlength="200"><label class="permission robots-option"><input id="ignore-robots" type="checkbox" aria-describedby="robots-help"><span>Ignore robots.txt for this archive</span></label><p id="robots-help" class="field-note">Only for sites you own or have explicit permission to copy. Rate limits and private-network blocking still apply.</p></div></details>
 <div class="included"><span>✓ Styles & scripts</span><span>✓ Images & fonts</span><span>✓ Local links</span><span>✓ ZIP export</span></div>
 <label class="permission"><input id="authorized" type="checkbox" required><span>I own this website or have permission to archive it.</span></label>
 <button class="primary" id="submit" type="submit"><span>Create offline archive</span><span>↘</span></button>
 <p class="error" id="error" role="alert" hidden></p>
-<div class="form-footer"><span class="tiny-shield">◇</span> Public URLs only. robots.txt respected. Private networks blocked.</div>
+<div class="form-footer"><span class="tiny-shield">◇</span> <span id="robots-mode-note">Public URLs only. robots.txt respected by default. Private networks blocked.</span></div>
 </form></section>
 <section class="panel progress-panel"><div class="panel-heading"><div><span class="step">02</span><h2>Your archive</h2></div><span class="state-tag" id="state-tag">STANDBY</span></div>
 <div id="idle" class="idle"><div class="idle-icon">▤<span>↓</span></div><h3>A little piece of the web.<br>All yours to keep.</h3><p>Your archive will appear here.<br>Add a URL and we’ll take care of the rest.</p><div class="idle-path"><span>Website</span><i>→</i><span>Local files</span><i>→</i><span>.zip</span></div></div>
 <div id="job" hidden>
   <div class="job-title" id="job-title" aria-live="polite">Preparing your archive…</div>
   <p class="job-url" id="job-url"></p>
+  <p id="job-robots-mode" class="job-robots-mode" hidden></p>
   <p id="job-problem" class="job-problem" role="alert" hidden></p>
   <div class="progress-heading"><span id="progress-label">Estimated progress</span><strong id="progress-percent">0%</strong></div>
   <progress id="activity" class="copy-progress" max="100" value="0" aria-label="Archive progress">0%</progress>

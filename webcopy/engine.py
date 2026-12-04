@@ -161,7 +161,7 @@ class Archive:
                 "skipped": sum(e["status"] == "skipped" for e in self.events),
                 "bytes": self.total_bytes, "queued": len(self.queue),
                 "discovered": len(self.seen), "processed": self.processed,
-                "progress_percent": percent, "error": self.error, "error_code": self.error_code,
+                "progress_percent": percent, "respect_robots": self.options.respect_robots, "error": self.error, "error_code": self.error_code,
                 "active": [{**item, "elapsed": round(time.monotonic() - item["started"], 1)}
                            for item in self.in_flight.values()],
                 "elapsed": round(time.time() - self.started, 1), "logs": self.events[-80:]}

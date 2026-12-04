@@ -118,6 +118,28 @@ class DesktopTests(unittest.TestCase):
             self.assertIn('robots.txt', state['error'])
             self.assertEqual(self.request('download.php?id=' + job_id)[0], 409)
 
+    def test_authorized_robots_override_is_explicit_and_defaults_to_respect(self):
+        base = {'csrf': self.server.csrf, 'authorized': True, 'url': 'https://example.com/'}
+        captured = []
+        finished = threading.Event()
+        def capture(job_id, options):
+            captured.append(options.respect_robots)
+            with self.server.job_lock:
+                self.server.jobs[job_id]['status'] = 'complete'
+            finished.set()
+        with patch.object(self.server, 'run_job', side_effect=capture):
+            for extra, expected in [({}, True), ({'ignore_robots': False}, True), ({'ignore_robots': True}, False)]:
+                finished.clear()
+                code, body, _ = self.request('api.php?action=start', {**base, **extra})
+                self.assertEqual(code, 202)
+                self.assertTrue(finished.wait(timeout=3))
+                self.assertIs(captured[-1], expected)
+                state = json.loads(self.request('api.php?action=status&id=' + json.loads(body)['id'])[1])
+                self.assertIs(state['respect_robots'], expected)
+        for invalid in ['true', 'false', 1, None]:
+            self.assertEqual(self.request('api.php?action=start', {**base, 'ignore_robots': invalid})[0], 422)
+        self.assertEqual(self.request('api.php?action=start', {**base, 'authorized': False, 'ignore_robots': True})[0], 422)
+
     def test_bad_inputs_do_not_start_workers(self):
         base = {'csrf': self.server.csrf, 'authorized': True, 'url': 'https://example.com/'}
         for override in [{'authorized': False}, {'depth': 99}, {'url': 'file:///secret'}, {'delay': .01}]:

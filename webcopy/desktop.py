@@ -50,9 +50,12 @@ class DesktopServer(ThreadingHTTPServer):
             raise ValueError("Confirm that you have permission to archive this website.")
         if not isinstance(data.get("url"), str) or len(data["url"]) > 2048:
             raise ValueError("Enter a public HTTP or HTTPS URL.")
+        ignore_robots = data.get("ignore_robots", False)
+        if not isinstance(ignore_robots, bool):
+            raise ValueError("ignore_robots must be true or false.")
         options = Options(url=data["url"], depth=data.get("depth", 2),
                           max_resources=data.get("max_resources", 300), delay=data.get("delay", .5),
-                          user_agent=data.get("user_agent", Options.user_agent)).validate()
+                          user_agent=data.get("user_agent", Options.user_agent), respect_robots=not ignore_robots).validate()
         if options.depth > 5 or options.max_resources > 1000 or options.delay > 5:
             raise ValueError("Crawl settings exceed desktop limits.")
         with self.job_lock:
@@ -63,7 +66,7 @@ class DesktopServer(ThreadingHTTPServer):
             job_id = secrets.token_hex(16)
             state = {"status": "queued", "url": options.url, "copied": 0, "failed": 0, "skipped": 0,
                      "bytes": 0, "queued": 1, "discovered": 0, "processed": 0,
-                     "progress_percent": 0, "active": [], "logs": []}
+                     "progress_percent": 0, "active": [], "logs": [], "respect_robots": options.respect_robots}
             self.jobs[job_id] = state
         thread = threading.Thread(target=self.run_job, args=(job_id, options), daemon=True)
         try:

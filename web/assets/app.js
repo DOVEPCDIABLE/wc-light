@@ -45,6 +45,8 @@ function display(state) {
   const percent = state.status === 'complete' ? 100 : Math.max(0, Math.min(99, Number(state.progress_percent) || 0));
   $('idle').hidden = true;
   $('job').hidden = false;
+  $('job-robots-mode').hidden = state.respect_robots !== false;
+  $('job-robots-mode').textContent = state.respect_robots === false ? 'robots.txt ignored for this authorized archive' : '';
   $('state-tag').textContent = state.status.toUpperCase();
   $('state-tag').classList.toggle('blocked', state.status === 'blocked');
   $('job-title').textContent = labels[state.status] || state.status;
@@ -132,13 +134,13 @@ $('archive-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   $('error').hidden = true; $('submit').disabled = true; $('download').hidden = true;
   $('result-note').textContent = '';
-  const input = { csrf: document.querySelector('meta[name="csrf-token"]').content, url: $('url').value.trim(), depth: Number($('depth').value), max_resources: Number($('max-resources').value), delay: Number($('delay').value), user_agent: $('user-agent').value, authorized: $('authorized').checked };
+  const input = { csrf: document.querySelector('meta[name="csrf-token"]').content, url: $('url').value.trim(), depth: Number($('depth').value), max_resources: Number($('max-resources').value), delay: Number($('delay').value), user_agent: $('user-agent').value, authorized: $('authorized').checked, ignore_robots: $('ignore-robots').checked };
   try {
     const response = await fetch('api.php?action=start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Could not start archive.');
     activeId = data.id; sessionStorage.setItem('wcl-job', JSON.stringify({ id: activeId, url: input.url }));
-    $('job-url').textContent = input.url; display({ status: 'queued' }); poll();
+    $('job-url').textContent = input.url; display({ status: 'queued', respect_robots: !input.ignore_robots }); poll();
   } catch (error) { showError(error.message); $('submit').disabled = false; }
 });
 try {
@@ -158,3 +160,14 @@ if (quitApp) quitApp.addEventListener('click', async () => {
     document.title = 'Web Copy Lite · Stopped';
   } catch (error) { showError(error.message); }
 });
+
+function showRobotsMode() {
+  const ignored = $('ignore-robots').checked;
+  $('robots-mode-note').textContent = ignored
+    ? 'robots.txt will be ignored for this authorized archive. Rate limits and private-network blocking remain enabled.'
+    : 'Public URLs only. robots.txt respected by default. Private networks blocked.';
+  $('robots-mode-note').classList.toggle('robots-override', ignored);
+}
+$('ignore-robots').addEventListener('change', showRobotsMode);
+$('url').addEventListener('input', () => { $('ignore-robots').checked = false; showRobotsMode(); });
+showRobotsMode();

@@ -20,6 +20,8 @@ try {
     $input = json_decode(file_get_contents('php://input', false, null, 0, 8192), true, 16, JSON_THROW_ON_ERROR);
     if (!hash_equals($_SESSION['csrf'], (string)($input['csrf'] ?? ''))) json_response(['error' => 'Session expired. Reload the page.'], 403);
     if (($input['authorized'] ?? false) !== true) json_response(['error' => 'Confirm that you have permission to archive this website.'], 422);
+    $ignoreRobots = array_key_exists('ignore_robots', $input) ? $input['ignore_robots'] : false;
+    if (!is_bool($ignoreRobots)) json_response(['error' => 'ignore_robots must be true or false.'], 422);
     $url = trim((string)($input['url'] ?? ''));
     $parts = parse_url($url);
     if (strlen($url) > 2048 || !$parts || !in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true) || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
@@ -51,9 +53,9 @@ try {
     $directory = $root . '/' . $id;
     mkdir($directory, 0700);
     $options = ['url' => $url, 'depth' => $depth, 'workers' => 4, 'delay' => $delay,
-                'max_resources' => $limit, 'user_agent' => $agent, 'respect_robots' => true, 'render' => false];
+                'max_resources' => $limit, 'user_agent' => $agent, 'respect_robots' => !$ignoreRobots, 'render' => false];
     file_put_contents($directory . '/job.json', json_encode(['options' => $options], JSON_THROW_ON_ERROR));
-    file_put_contents($directory . '/status.json', json_encode(['status' => 'queued', 'copied' => 0, 'failed' => 0, 'skipped' => 0, 'bytes' => 0, 'queued' => 1, 'discovered' => 0, 'processed' => 0, 'progress_percent' => 0, 'active' => [], 'logs' => []]));
+    file_put_contents($directory . '/status.json', json_encode(['status' => 'queued', 'copied' => 0, 'failed' => 0, 'skipped' => 0, 'bytes' => 0, 'queued' => 1, 'discovered' => 0, 'processed' => 0, 'progress_percent' => 0, 'active' => [], 'logs' => [], 'respect_robots' => !$ignoreRobots]));
     $command = 'cd ' . escapeshellarg(dirname(__DIR__)) . ' && { nohup ' . escapeshellarg($python) . ' -m webcopy --job ' . escapeshellarg($directory . '/job.json') . ' > ' . escapeshellarg($directory . '/worker.log') . ' 2>&1 < /dev/null & echo $!; }';
     exec($command, $result, $code);
     if ($code !== 0 || empty($result)) throw new RuntimeException('Could not launch Python worker');
