@@ -19,6 +19,12 @@ import tinycss2
 from .network import FetchError, SafeClient, normalize
 
 
+class RobotsError(FetchError):
+    def __init__(self, message, code):
+        self.code = code
+        super().__init__(message)
+
+
 @dataclass
 class Options:
     url: str
@@ -103,6 +109,9 @@ class Archive:
         self.asset_hashes = {}
         self.events = []
         self.robots = {}
+        self.robots_errors = {}
+        self.error = None
+        self.error_code = None
         self.robots_lock = threading.RLock()
         self.rate_lock = threading.Lock()
         self.next_request = {}
@@ -143,20 +152,22 @@ class Archive:
             percent = min(99, 95 + round(4 * self.packaged / max(self.package_total, 1)))
         elif self.phase == "complete":
             percent = 100
-        elif self.phase == "failed":
+        elif self.phase in ("failed", "blocked"):
             percent = min(percent, 99)
+        if not self.resources:
+            percent = 0
         return {"status": self.phase, "url": self.options.url, "copied": len(self.resources),
                 "failed": sum(e["status"] == "failed" for e in self.events),
                 "skipped": sum(e["status"] == "skipped" for e in self.events),
                 "bytes": self.total_bytes, "queued": len(self.queue),
                 "discovered": len(self.seen), "processed": self.processed,
-                "progress_percent": percent,
+                "progress_percent": percent, "error": self.error, "error_code": self.error_code,
                 "active": [{**item, "elapsed": round(time.monotonic() - item["started"], 1)}
                            for item in self.in_flight.values()],
                 "elapsed": round(time.time() - self.started, 1), "logs": self.events[-80:]}
 
-    def log(self, status, url, message, kind="Asset"):
-        self.events.append({"status": status, "url": url, "message": message, "kind": kind})
+    def log(self, status, url, message, kind="Asset", code=None):
+        self.events.append({"status": status, "url": url, "message": message, "kind": kind, "code": code})
         self.progress(self.state())
 
     def rate_limit(self, url, delay=None):
@@ -184,17 +195,29 @@ class Archive:
                 except FetchError as exc:
                     # Missing robots permits access. Network failure, 403 and
                     # server errors fail closed rather than guessing permission.
-                    parser.parse([] if str(exc) in ("HTTP 404", "HTTP 410") else ["User-agent: *", "Disallow: /"])
+                    if str(exc) in ("HTTP 404", "HTTP 410"):
+                        parser.parse([])
+                    else:
+                        self.robots_errors[origin] = str(exc)
+                        parser.parse(["User-agent: *", "Disallow: /"])
                 self.robots[origin] = parser
             parser = self.robots[origin]
+        if origin in self.robots_errors:
+            raise RobotsError("Could not verify website rules at " + origin + "/robots.txt: "
+                              + self.robots_errors[origin]
+                              + ". No permission was inferred; retry when the robots file is accessible.",
+                              "robots_unavailable")
         if not parser.can_fetch(self.options.user_agent, url):
-            raise FetchError("Skipped by robots.txt")
+            raise RobotsError("Blocked by robots.txt: " + origin
+                              + "/robots.txt disallows crawling this URL for Web Copy Lite. "
+                              + "Ask the site owner for an authorized export or to permit this crawler.",
+                              "robots_denied")
         delay = max(self.options.delay, parser.crawl_delay(self.options.user_agent) or 0)
         rate = parser.request_rate(self.options.user_agent)
         if rate and rate.requests:
             delay = max(delay, rate.seconds / rate.requests)
         if delay > 30:
-            raise FetchError("Skipped by robots.txt: required delay exceeds supported 30 seconds")
+            raise RobotsError("Blocked by robots.txt: required delay exceeds supported 30 seconds", "robots_delay")
         self.rate_limit(url, delay)
 
     def enqueue(self, value, base, depth, page=False):
@@ -329,7 +352,18 @@ class Archive:
                             css_transform(response.text(), lambda value: self.discover_asset(value, response.url, depth))
                         self.log("copied", url, filename, kind)
                     except Exception as exc:
-                        self.log("skipped" if "robots.txt" in str(exc) else "failed", url, str(exc), kind)
+                        self.log("skipped" if isinstance(exc, RobotsError) else "failed", url, str(exc), kind, getattr(exc, "code", None))
+        root = self.resources.get(self.aliases.get(self.options.url, self.options.url))
+        if not root:
+            failure = next((event for event in self.events if event["url"] == self.options.url
+                            and event["status"] in ("failed", "skipped")), None)
+            self.error_code = failure.get("code") if failure else None
+            reason = failure["message"] if failure else "see crawl report"
+            self.error = "Starting page could not be copied: " + reason
+            self.phase = "blocked" if self.error_code in ("robots_denied", "robots_delay") else "failed"
+            self.write_report()
+            self.progress(self.state())
+            raise FetchError(self.error)
         self.phase = "rewriting"
         self.progress(self.state())
         for url, resource in self.resources.items():
@@ -354,15 +388,6 @@ class Archive:
                 (self.site / resource["path"]).write_text(css_transform(response.text(), rewrite), encoding="utf-8")
             self.rewritten += 1
             self.progress(self.state())
-        root = self.resources.get(self.aliases.get(self.options.url, self.options.url))
-        if not root:
-            self.phase = "failed"
-            self.write_report()
-            self.progress(self.state())
-            failure = next((event for event in self.events if event["url"] == self.options.url
-                            and event["status"] in ("failed", "skipped")), None)
-            reason = failure["message"] if failure else "see crawl report"
-            raise FetchError("Starting page could not be copied: " + reason)
         # A small local entrypoint keeps all page paths in one stable namespace.
         from html import escape
         entry = escape(root["path"], quote=True)

@@ -124,6 +124,64 @@ class ArchiveTests(unittest.TestCase):
                 self.assertFalse(any(state['status'] == 'complete' or state['progress_percent'] == 100 for state in snapshots))
                 self.assertEqual(snapshots[-1]['active'], [])
 
+    def test_robots_denial_is_blocked_at_zero_without_rewrite_or_download(self):
+        root = 'https://example.com/'
+        class DeniedClient(FixtureClient):
+            def get(self, url, before_request=None):
+                if url.endswith('/robots.txt'):
+                    self.calls.append(url)
+                    return Response(url, 200, {'content-type': 'text/plain'}, b'User-agent: archive.org_bot\nAllow: /\nUser-agent: *\nDisallow: /\nCrawl-delay: 10')
+                return super().get(url, before_request)
+        client = DeniedClient({root: (root, 'text/html', 'should not download')})
+        snapshots = []
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Archive(Options(root), folder, progress=snapshots.append, client=client)
+            archive.rate_limit = lambda *args: None
+            with self.assertRaisesRegex(FetchError, 'Blocked by robots.txt'):
+                archive.run()
+            final = snapshots[-1]
+            self.assertEqual(final['status'], 'blocked')
+            self.assertEqual(final['error_code'], 'robots_denied')
+            self.assertEqual(final['skipped'], 1)
+            self.assertEqual(final['failed'], 0)
+            self.assertEqual(final['copied'], 0)
+            self.assertTrue(all(state['progress_percent'] == 0 for state in snapshots))
+            self.assertFalse(any(state['status'] in ('rewriting', 'packaging') for state in snapshots))
+            self.assertEqual(client.calls, ['https://example.com/robots.txt'])
+            self.assertFalse((Path(folder) / 'archive.zip').exists())
+
+    def test_unavailable_robots_has_its_own_reason_and_fails_closed(self):
+        root = 'https://example.com/'
+        class UnavailableClient(FixtureClient):
+            def get(self, url, before_request=None):
+                if url.endswith('/robots.txt'):
+                    raise FetchError('HTTP 503')
+                return super().get(url, before_request)
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Archive(Options(root), folder, client=UnavailableClient({}))
+            with self.assertRaisesRegex(FetchError, 'Could not verify website rules.*HTTP 503'):
+                archive.run()
+            state = archive.state()
+            self.assertEqual(state['status'], 'failed')
+            self.assertEqual(state['error_code'], 'robots_unavailable')
+            self.assertEqual(state['progress_percent'], 0)
+            self.assertNotIn('disallows crawling', state['error'])
+            self.assertEqual(archive.client.calls, [])
+
+    def test_missing_robots_still_allows_archive(self):
+        root = 'https://example.com/'
+        class MissingClient(FixtureClient):
+            def get(self, url, before_request=None):
+                if url.endswith('/robots.txt'):
+                    raise FetchError('HTTP 404')
+                return super().get(url, before_request)
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Archive(Options(root), folder, client=MissingClient({root: (root, 'text/html', '<html>ok</html>')}))
+            archive.rate_limit = lambda *args: None
+            archive.run()
+            self.assertEqual(archive.state()['status'], 'complete')
+            self.assertEqual(archive.state()['progress_percent'], 100)
+
     def test_binary_asset_content_deduplication(self):
         root = 'https://example.com/'
         fixtures = {

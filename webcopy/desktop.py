@@ -84,7 +84,7 @@ class DesktopServer(ThreadingHTTPServer):
             archive.run()
         except Exception as exc:
             state = archive.state() if archive else {"copied": 0, "failed": 0, "logs": []}
-            state.update(status="failed", active=[], error=str(exc))
+            state.update(status="blocked" if state.get("status") == "blocked" else "failed", active=[], error=str(exc))
             progress(state)
 
 

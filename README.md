@@ -128,7 +128,7 @@ Use `.venv/bin/webcopy` if the virtual environment is not activated. Output dest
 
 If a server closes the Python TLS connection or times out, Web Copy Lite can retry the HTTPS request through `curl` when it is installed and on PATH. This optional fallback keeps certificate verification enabled, pins each connection to a checked public IP, disables proxies and curl configuration files, and returns redirects to the normal validation loop. HTTP/2 is negotiated when supported by curl and the server. Certificate verification failures are never bypassed. See the [curl documentation](https://curl.se/docs/manpage.html) for installation and supported TLS backends.
 
-`--ignore-robots` is available only in the CLI for explicit site-owner authorization. Missing robots files (404/410) permit crawling; inaccessible or failing robots files fail closed. The browser UI always respects robots rules.
+`--ignore-robots` is available only in the CLI for explicit site-owner authorization. Missing robots files (404/410) permit crawling; inaccessible or failing robots files fail closed. The browser UI always respects robots rules. If the starting page is disallowed, it shows **Blocked by website rules** at 0%, counts the resource as skipped, and does not enter rewriting or ZIP creation. A robots-file connection failure is reported separately as an inability to verify the rules; it is not presented as an explicit prohibition.
 
 ### Optional rendered capture
 

@@ -93,6 +93,31 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(headers['Content-Type'], 'application/zip')
             self.assertTrue(blob.startswith(b'PK'))
 
+    def test_robots_block_is_preserved_by_desktop_worker(self):
+        from webcopy.network import Response
+        class Client:
+            def get(self, url, before_request=None):
+                if before_request:
+                    before_request(url)
+                if url.endswith('/robots.txt'):
+                    return Response(url, 200, {'content-type': 'text/plain'}, b'User-agent: *\nDisallow: /')
+                raise AssertionError('A robots-denied page must not be downloaded')
+        payload = {'csrf': self.server.csrf, 'authorized': True, 'url': 'https://example.com/'}
+        with patch('webcopy.engine.SafeClient', return_value=Client()):
+            code, body, _ = self.request('api.php?action=start', payload)
+            self.assertEqual(code, 202)
+            job_id = json.loads(body)['id']
+            for _ in range(100):
+                state = json.loads(self.request('api.php?action=status&id=' + job_id)[1])
+                if state['status'] not in ('queued', 'running'):
+                    break
+                time.sleep(.02)
+            self.assertEqual(state['status'], 'blocked')
+            self.assertEqual(state['progress_percent'], 0)
+            self.assertEqual(state['skipped'], 1)
+            self.assertIn('robots.txt', state['error'])
+            self.assertEqual(self.request('download.php?id=' + job_id)[0], 409)
+
     def test_bad_inputs_do_not_start_workers(self):
         base = {'csrf': self.server.csrf, 'authorized': True, 'url': 'https://example.com/'}
         for override in [{'authorized': False}, {'depth': 99}, {'url': 'file:///secret'}, {'delay': .01}]:

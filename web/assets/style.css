@@ -37,3 +37,13 @@
 
 .desktop-stop { margin-left: 18px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 5px; background: white; color: var(--green); font-size: 10px; cursor: pointer; }
 .topbar:has(.desktop-stop) > a { margin-left: auto; }
+
+/* A policy block is not a completed or failed download. */
+.stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.stats strong { overflow-wrap: anywhere; }
+.job-problem { border: 1px solid #e8d4b1; border-radius: 6px; background: #fff9eb; color: #795b29; padding: 12px; font-size: 11px; line-height: 1.7; overflow-wrap: anywhere; margin: 16px 0; }
+.copy-progress.blocked { accent-color: #b19250; }
+.copy-progress.blocked::-webkit-progress-value { background: #b19250; }
+.copy-progress.blocked::-moz-progress-bar { background: #b19250; }
+.state-tag.blocked { background: #fff4dc; color: #85682e; }
+@media (max-width: 850px) and (min-width: 651px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; } }

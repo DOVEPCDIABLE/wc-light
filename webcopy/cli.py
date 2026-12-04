@@ -67,7 +67,7 @@ def main():
     except Exception as exc:
         if status_path:
             state = archive.state() if "archive" in locals() else {"copied": 0, "failed": 0, "logs": []}
-            state.update(status="failed", active=[], error=str(exc))
+            state.update(status="blocked" if state.get("status") == "blocked" else "failed", active=[], error=str(exc))
             atomic_status(status_path, state)
         print("\nError: {}".format(exc), file=sys.stderr)
         return 1

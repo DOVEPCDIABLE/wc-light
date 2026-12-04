@@ -6,7 +6,7 @@
 <meta name="csrf-token" content="<?= htmlspecialchars($_SESSION['csrf'], ENT_QUOTES, 'UTF-8') ?>">
 <meta name="description" content="Archive public websites for offline browsing with Web Copy Lite.">
 <title>Web Copy Lite · Take the web with you</title>
-<link rel="stylesheet" href="assets/style.css?v=2"><script src="assets/app.js?v=2" defer></script>
+<link rel="stylesheet" href="assets/style.css?v=3"><script src="assets/app.js?v=3" defer></script>
 </head>
 <body>
 <div class="app-shell">
@@ -39,11 +39,12 @@
 <div id="job" hidden>
   <div class="job-title" id="job-title" aria-live="polite">Preparing your archive…</div>
   <p class="job-url" id="job-url"></p>
+  <p id="job-problem" class="job-problem" role="alert" hidden></p>
   <div class="progress-heading"><span id="progress-label">Estimated progress</span><strong id="progress-percent">0%</strong></div>
   <progress id="activity" class="copy-progress" max="100" value="0" aria-label="Archive progress">0%</progress>
   <p class="progress-detail" id="progress-detail">Waiting to start…</p>
   <ol class="copy-stages" aria-label="Archive stages"><li id="stage-copy">1. Copy files</li><li id="stage-rewrite">2. Rewrite links</li><li id="stage-zip">3. Build ZIP</li></ol>
-  <div class="stats"><div><strong id="copied">0</strong><span>Copied</span></div><div><strong id="failed">0</strong><span>Failed</span></div><div><strong id="size">0 KB</strong><span>Downloaded</span></div></div>
+  <div class="stats"><div><strong id="copied">0</strong><span>Copied</span></div><div><strong id="failed">0</strong><span>Failed</span></div><div><strong id="skipped">0</strong><span>Skipped</span></div><div><strong id="size">0 KB</strong><span>Downloaded</span></div></div>
   <section class="current-copy" aria-labelledby="current-heading"><div class="log-heading"><span id="current-heading">COPYING NOW</span><span id="active-count">0 active</span></div><div id="active-resources" class="active-resources"></div></section>
   <div class="log-heading history-heading"><label for="log-filter">RECENT ACTIVITY</label><select id="log-filter" aria-label="Filter recent activity"><option value="all">All resources</option><option value="copied">Copied</option><option value="skipped">Skipped</option><option value="failed">Failed</option></select><span id="elapsed">0s</span></div>
   <div class="logs" id="logs" aria-label="Resource activity"></div>

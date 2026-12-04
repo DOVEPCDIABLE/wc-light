@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id);
 let polling = false;
 let activeId = null;
 let latestState = null;
-const labels = { queued: 'Preparing your archive…', running: 'Collecting pages & assets…', rewriting: 'Connecting your local files…', packaging: 'Building your ZIP archive…', complete: 'Your archive is ready.', failed: 'Archive could not be completed.' };
+const labels = { queued: 'Preparing your archive…', running: 'Collecting pages & assets…', rewriting: 'Connecting your local files…', packaging: 'Building your ZIP archive…', complete: 'Your archive is ready.', failed: 'Archive could not be completed.', blocked: 'Blocked by website rules.' };
 const bytes = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`;
 function showError(message) { $('error').textContent = message; $('error').hidden = false; }
 function resourceRow(event, active = false) {
@@ -40,30 +40,36 @@ function renderLogs() {
 }
 function display(state) {
   latestState = state;
-  const done = ['complete', 'failed'].includes(state.status);
+  const done = ['complete', 'failed', 'blocked'].includes(state.status);
   const active = done ? [] : (state.active || []);
   const percent = state.status === 'complete' ? 100 : Math.max(0, Math.min(99, Number(state.progress_percent) || 0));
   $('idle').hidden = true;
   $('job').hidden = false;
   $('state-tag').textContent = state.status.toUpperCase();
+  $('state-tag').classList.toggle('blocked', state.status === 'blocked');
   $('job-title').textContent = labels[state.status] || state.status;
   $('copied').textContent = state.copied || 0;
   $('failed').textContent = state.failed || 0;
+  $('skipped').textContent = state.skipped || 0;
+  $('job-problem').hidden = !done || state.status === 'complete';
+  $('job-problem').textContent = done && state.status !== 'complete' ? (state.error || 'The starting page could not be copied. Check recent activity below.') : '';
   $('size').textContent = bytes(state.bytes || 0);
   $('elapsed').textContent = `${Math.round(state.elapsed || 0)}s`;
-  $('progress-label').textContent = state.status === 'complete' ? 'Archive complete' : state.status === 'failed' ? 'Archive stopped' : 'Estimated progress';
+  $('progress-label').textContent = state.status === 'complete' ? 'Archive complete' : state.status === 'blocked' ? 'No files copied' : state.status === 'failed' ? 'Archive stopped' : 'Estimated progress';
   $('progress-percent').textContent = `${percent}%`;
   $('activity').value = percent;
   $('activity').textContent = `${percent}%`;
   $('activity').classList.toggle('failed', state.status === 'failed');
+  $('activity').classList.toggle('blocked', state.status === 'blocked');
   $('activity').setAttribute('aria-valuetext', `${percent}%${done ? '' : ' estimated'} — ${labels[state.status] || state.status}`);
   $('progress-detail').textContent = state.status === 'queued' ? 'Waiting for the crawler to start…'
     : state.status === 'running' ? `${state.processed || 0} of ${state.discovered || 0} discovered resources handled · ${state.queued || 0} queued. Estimate changes as new links are found.`
     : state.status === 'rewriting' ? 'Files collected. Updating links for offline browsing…'
     : state.status === 'packaging' ? 'Links updated. Compressing files into your ZIP…'
     : state.status === 'complete' ? `${state.processed || state.copied || 0} resources handled. Your ZIP is ready to download.`
-    : 'Copying stopped. Check the activity log for details.';
-  const stageIndex = { queued: 0, running: 0, rewriting: 1, packaging: 2, complete: 3, failed: -1 }[state.status];
+    : state.status === 'blocked' ? 'Copying did not start because the website rules block this URL.'
+    : 'Copying stopped. Check the reason above or the activity log below.';
+  const stageIndex = { queued: 0, running: 0, rewriting: 1, packaging: 2, complete: 3, failed: -1, blocked: -1 }[state.status];
   ['stage-copy', 'stage-rewrite', 'stage-zip'].forEach((id, index) => {
     $(id).classList.toggle('current', index === stageIndex);
     $(id).classList.toggle('finished', index < stageIndex);
@@ -78,7 +84,7 @@ function display(state) {
     empty.textContent = state.status === 'rewriting' ? 'Rewriting local page and asset links…'
       : state.status === 'packaging' ? 'Building your downloadable ZIP…'
       : state.status === 'complete' ? 'All downloads have finished.'
-      : state.status === 'failed' ? 'No downloads are running.' : 'Checking the website and preparing downloads…';
+      : (state.status === 'failed' || state.status === 'blocked') ? 'No downloads are running.' : 'Checking the website and preparing downloads…';
     $('active-resources').replaceChildren(empty);
   }
   renderLogs();
